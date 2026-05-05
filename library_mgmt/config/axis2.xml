@@ -1,0 +1,149 @@
+<!--
+  axis2.xml — Глобальная конфигурация Axis2/C
+
+  Этот файл определяет:
+    - Транспортные приёмники (transportReceiver) — HTTP-сервер, принимающий запросы
+    - Транспортные отправители (transportSender)  — HTTP-клиент для исходящих вызовов
+    - Порядок фаз (phaseOrder) — определяет цепочки обработки для входящего,
+      исходящего потоков и потоков ошибок
+
+  Конфигурация загружается при создании сервера через axis2_http_server_create_with_file().
+
+  ПОДРОБНОЕ ОПИСАНИЕ КАЖДОЙ СЕКЦИИ — см. ARCHITECTURE.md, раздел «axis2.xml»
+-->
+<axisconfig name="Axis2/C Library Management System">
+    <!-- ============================================================
+         Глобальные параметры
+         ============================================================ -->
+
+    <!--
+      hotdeployment = false: отключаем горячее развёртывание (слежение за
+      директорией services/). При false сервисы регистрируются только
+      программно или через статический services.xml.
+    -->
+    <parameter name="hotdeployment" locked="false">false</parameter>
+
+    <!--
+      hotupdate = false: отключаем горячее обновление модулей.
+    -->
+    <parameter name="hotupdate" locked="false">false</parameter>
+
+    <!--
+      enableREST = false: отключаем REST-диспетчеризацию.
+      Без этого параметра клиент Axis2/C падает с SIGSEGV в
+      axis2_msg_ctx_set_options → axutil_hash_get("enableREST").
+    -->
+    <parameter name="enableREST" locked="false">false</parameter>
+
+    <!-- ============================================================
+         Транспортные приёмники (серверная часть)
+         ============================================================
+
+         transportReceiver описывает протокол, который Axis2/C будет
+         использовать для ПРИЁМА входящих сообщений.
+
+         name  — имя транспорта (используется в URL: /axis2/services/...)
+         class — реализация транспорта (загружаемая .so библиотека)
+    -->
+    <transportReceiver name="http" class="axis2_http_receiver">
+        <!-- порт, на котором HTTP-сервер будет принимать соединения -->
+        <parameter name="port" locked="false">9090</parameter>
+    </transportReceiver>
+
+    <!-- ============================================================
+         Транспортные отправители (клиентская часть)
+         ============================================================
+
+         transportSender описывает протокол для ОТПРАВКИ исходящих сообщений
+         (используется клиентом).
+    -->
+    <transportSender name="http" class="axis2_http_sender">
+        <!-- Версия HTTP-протокола -->
+        <parameter name="PROTOCOL" locked="false">HTTP/1.1</parameter>
+    </transportSender>
+
+    <!-- ============================================================
+         Порядок фаз (Phase Order)
+         ============================================================
+
+         Фазы (phase) — это логические единицы выполнения в ядре Axis2/C.
+         Каждая фаза содержит один или несколько обработчиков (handlers).
+         Обработчики внутри фазы выполняются последовательно.
+
+         Существует ЧЕТЫРЕ потока выполнения:
+           1. InFlow        — обработка входящего сообщения (запрос клиента)
+           2. OutFlow       — обработка исходящего сообщения (ответ сервера)
+           3. InFaultFlow   — обработка ошибки на входящем потоке
+           4. OutFaultFlow  — обработка ошибки на исходящем потоке
+
+         Порядок фаз критичен: обработчики модулей вставляются в фазы согласно
+         правилам phaseRule (before/after/anywhere). Подробнее см. ARCHITECTURE.md.
+
+         Стандартные фазы InFlow:
+           Transport     — транспортная обработка (разбор HTTP-заголовков)
+           Addressing    — обработка WS-Addressing
+           PreDispatch   — предварительная обработка перед диспетчеризацией
+           Dispatch      — диспетчеризация (определение сервиса и операции)
+           PostDispatch  — пост-диспетчеризация (проверка прав и т.п.)
+           MessageOut    — подготовка ответного сообщения
+    -->
+    <phaseOrder type="InFlow">
+        <phase name="Transport"/>
+        <phase name="Addressing"/>
+        <phase name="PreDispatch"/>
+        <phase name="Dispatch"/>
+        <phase name="PostDispatch"/>
+        <phase name="MessageOut"/>
+    </phaseOrder>
+
+    <!--
+      OutFlow: обработка перед отправкой ответа клиенту.
+      Обработчики могут модифицировать исходящее сообщение.
+    -->
+    <phaseOrder type="OutFlow">
+        <phase name="MessageOut"/>
+        <phase name="Security"/>
+    </phaseOrder>
+
+    <!--
+      InFaultFlow: вызывается, если на входящем потоке произошла ошибка.
+    -->
+    <phaseOrder type="InFaultFlow">
+        <phase name="MessageOut"/>
+    </phaseOrder>
+
+    <!--
+      OutFaultFlow: вызывается, если на исходящем потоке произошла ошибка.
+    -->
+    <phaseOrder type="OutFaultFlow">
+        <phase name="MessageOut"/>
+        <phase name="Security"/>
+    </phaseOrder>
+
+    <!-- ============================================================
+         Приёмники сообщений по умолчанию
+         ============================================================
+
+         messageReceiver определяет класс, который будет обрабатывать
+         сообщения для каждой комбинации MEP (Message Exchange Pattern).
+
+         MEP — шаблон обмена сообщениями:
+           - in-out          (запрос-ответ, синхронный)    — axis2_raw_xml_in_out_msg_recv
+           - in-only         (только входящий)             — axis2_raw_xml_in_only_msg_recv
+           - robust-in-only  (входящий + подтверждение)    — axis2_raw_xml_robust_in_only_msg_recv
+
+         Если операция не переопределяет приёмник, используется значение отсюда.
+    -->
+    <messageReceivers>
+        <messageReceiver
+            mep="http://www.w3.org/2004/08/wsdl/in-out"
+            class="axis2_raw_xml_in_out_msg_recv"/>
+        <messageReceiver
+            mep="http://www.w3.org/2004/08/wsdl/in-only"
+            class="axis2_raw_xml_in_only_msg_recv"/>
+        <messageReceiver
+            mep="http://www.w3.org/2004/08/wsdl/robust-in-only"
+            class="axis2_raw_xml_robust_in_only_msg_recv"/>
+    </messageReceivers>
+
+</axisconfig>
